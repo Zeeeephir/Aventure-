@@ -169,10 +169,7 @@
     if (typeof __initial_auth_token !== 'undefined') { initialAuthToken = __initial_auth_token; }
     
     // Variables globales
-    const apiKey = "";
-    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
-    const imageApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${apiKey}`;
-
+    let geminiApiKey = "";
     const gameDisplay = document.getElementById('game-display');
     const imageDisplay = document.getElementById('image-display');
     const choicesArea = document.getElementById('choices-area');
@@ -289,18 +286,20 @@
 
     async function handleChoice(action, choiceText) {
         if (window.location.protocol === "file:") {
-            // Pas d'action pour les API en mode local
             return;
         }
-        
+
         const buttons = choicesArea.querySelectorAll('button');
         buttons.forEach(btn => btn.disabled = true);
         const spinner = document.createElement('div');
         spinner.className = 'loader';
         choicesArea.appendChild(spinner);
         
-        let userPrompt = '';
-        if (action === 'start-game' || action === 'restart') {
+        if (action === 'start-game') {
+            startNewGame();
+            spinner.remove();
+            return;
+        } else if (action === 'restart') {
             startNewGame();
             spinner.remove();
             return;
@@ -309,14 +308,30 @@
             selectClass(className);
             spinner.remove();
             return;
+        } else if (action === 'submit-api-key') {
+            const keyInput = document.getElementById('api-key-input');
+            const key = keyInput.value.trim();
+            if (key) {
+                geminiApiKey = key;
+                startCharacterCreation();
+            } else {
+                const customAlert = document.createElement('div');
+                customAlert.className = 'warning-box';
+                customAlert.textContent = 'Veuillez entrer une clé API !';
+                choicesArea.appendChild(customAlert);
+                setTimeout(() => customAlert.remove(), 3000);
+            }
+            spinner.remove();
+            return;
         } else if (action.startsWith('custom-action')) {
-            userPrompt = `Mon personnage, ${gameState.character.name} le ${gameState.character.class}, vient de faire l'action suivante : "${choiceText}". Continue l'histoire.`;
+            const userPrompt = `Mon personnage, ${gameState.character.name} le ${gameState.character.class}, vient de faire l'action suivante : "${choiceText}". Continue l'histoire.`;
+            await fetchNextScene(userPrompt);
         } else {
             console.error('Action inconnue:', action);
             spinner.remove();
             return;
         }
-        await fetchNextScene(userPrompt);
+        
         buttons.forEach(btn => btn.disabled = false);
         spinner.remove();
     }
@@ -390,11 +405,14 @@ Bonjour, ${gameState.character.name}. Pour ton aventure, quel chemin souhaites-t
     }
 
     async function fetchNextScene(userPrompt) {
-        if (window.location.protocol === "file:") {
-            gameDisplay.innerHTML = "Les appels API ne fonctionnent pas en mode local. Veuillez héberger ce fichier sur un serveur web.";
+        if (window.location.protocol === "file:" || !geminiApiKey) {
+            gameDisplay.innerHTML = "Les appels API ne fonctionnent pas en mode local ou sans clé API. Veuillez héberger ce fichier sur un serveur web.";
             imageDisplay.innerHTML = "";
             return;
         }
+
+        const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${geminiApiKey}`;
+        const imageApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${geminiApiKey}`;
 
         const systemPrompt = `Tu es un maître du jeu pour un jeu de rôle solo. Génère une scène narrative immersive. La réponse doit être en français et suivre strictement la structure JSON fournie. Le champ 'storyText' doit contenir la description de la scène. Le champ 'imageDescription' doit être une description d'image très détaillée de la scène en anglais. Le champ 'choices' doit être un tableau d'au moins 2 choix d'action pour le joueur. Chaque choix doit avoir un 'text' et une 'action' unique comme 'choix1', 'choix2', etc.`;
         
@@ -423,9 +441,6 @@ Bonjour, ${gameState.character.name}. Pour ton aventure, quel chemin souhaites-t
             }
         };
         
-        let textData = null;
-        let imageData = null;
-
         gameDisplay.innerHTML = '<div class="loader mx-auto"></div>';
         imageDisplay.innerHTML = '<div class="loader mx-auto"></div>';
         
@@ -437,7 +452,7 @@ Bonjour, ${gameState.character.name}. Pour ton aventure, quel chemin souhaites-t
             });
             const textResult = await textResponse.json();
             const jsonText = textResult?.candidates?.[0]?.content?.parts?.[0]?.text;
-            textData = JSON.parse(jsonText);
+            const textData = JSON.parse(jsonText);
             const newStory = textData.storyText;
             gameDisplay.innerHTML = newStory.replace(/\n/g, '<br/>');
             updateChoices(textData.choices);
@@ -457,18 +472,15 @@ Bonjour, ${gameState.character.name}. Pour ton aventure, quel chemin souhaites-t
                 imageDisplay.innerHTML = '<p class="text-red-400">Impossible de générer l\'image pour le moment.</p>';
             }
 
+            gameState.log.push(textData.storyText);
+            await saveGameState();
+
         } catch (error) {
             console.error("Erreur lors de la récupération de la scène:", error);
             const errorText = "Le maître du jeu a trébuché ! Une erreur s'est produite lors de la génération de la prochaine scène. Veuillez réessayer.";
             gameDisplay.innerHTML = errorText;
             imageDisplay.innerHTML = '<p class="text-red-400">Erreur de l\'image</p>';
             updateChoices([{ text: 'Réessayer', action: 'custom-action:retry' }]);
-        }
-        
-        // Sauvegarde de l'état du jeu après la mise à jour
-        if (textData) {
-            gameState.log.push(textData.storyText);
-            await saveGameState();
         }
     }
 
@@ -477,9 +489,33 @@ Bonjour, ${gameState.character.name}. Pour ton aventure, quel chemin souhaites-t
         updateChoices(choices);
     }
 
+    function requestApiKey() {
+        gameDisplay.innerHTML = `
+            <div class="text-center">
+                <p>Pour continuer, veuillez entrer votre clé API Gemini. Vous pouvez l'obtenir gratuitement en vous inscrivant à Google AI Studio.</p>
+                <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-blue-400 hover:text-blue-300 underline">Obtenir ma clé API</a>
+            </div>
+        `;
+        imageDisplay.innerHTML = '<p>Clé API requise</p>';
+        choicesArea.innerHTML = `
+            <div class="input-container">
+                <label for="api-key-input" class="text-sm">Clé API :</label>
+                <input type="password" id="api-key-input" placeholder="Entrez votre clé API..." class="w-full">
+            </div>
+            <button class="choice-button" onclick="handleChoice('submit-api-key')">Soumettre</button>
+        `;
+    }
+
     // Démarrage de l'application
     document.addEventListener('DOMContentLoaded', () => {
-        initFirebaseAndLoadGame();
+        if (window.location.protocol === "file:") {
+            warningMessage.textContent = "ATTENTION: Vous exécutez ce fichier localement. Les fonctionnalités d'IA et de sauvegarde ne fonctionneront pas en raison des restrictions de sécurité. Veuillez l'héberger sur un serveur web.";
+            warningMessage.classList.remove('hidden');
+            startNewGame();
+        } else {
+            // Sur un serveur web, on demande la clé API
+            requestApiKey();
+        }
     });
 </script>
 
