@@ -169,7 +169,7 @@
     if (typeof __initial_auth_token !== 'undefined') { initialAuthToken = __initial_auth_token; }
     
     // Variables globales
-    let geminiApiKey = "";
+    let geminiApiKey = "AIzaSyA9cF_zShxuf4V-gI1lo6vcyXGTX4CbD-o";
     const gameDisplay = document.getElementById('game-display');
     const imageDisplay = document.getElementById('image-display');
     const choicesArea = document.getElementById('choices-area');
@@ -489,23 +489,6 @@ Bonjour, ${gameState.character.name}. Pour ton aventure, quel chemin souhaites-t
         updateChoices(choices);
     }
 
-    function requestApiKey() {
-        gameDisplay.innerHTML = `
-            <div class="text-center">
-                <p>Pour continuer, veuillez entrer votre clé API Gemini. Vous pouvez l'obtenir gratuitement en vous inscrivant à Google AI Studio.</p>
-                <a href="https://aistudio.google.com/app/apikey" target="_blank" class="text-blue-400 hover:text-blue-300 underline">Obtenir ma clé API</a>
-            </div>
-        `;
-        imageDisplay.innerHTML = '<p>Clé API requise</p>';
-        choicesArea.innerHTML = `
-            <div class="input-container">
-                <label for="api-key-input" class="text-sm">Clé API :</label>
-                <input type="password" id="api-key-input" placeholder="Entrez votre clé API..." class="w-full">
-            </div>
-            <button class="choice-button" onclick="handleChoice('submit-api-key')">Soumettre</button>
-        `;
-    }
-
     // Démarrage de l'application
     document.addEventListener('DOMContentLoaded', () => {
         if (window.location.protocol === "file:") {
@@ -513,8 +496,7 @@ Bonjour, ${gameState.character.name}. Pour ton aventure, quel chemin souhaites-t
             warningMessage.classList.remove('hidden');
             startNewGame();
         } else {
-            // Sur un serveur web, on demande la clé API
-            requestApiKey();
+            initFirebaseAndLoadGame();
         }
     });
 </script>
