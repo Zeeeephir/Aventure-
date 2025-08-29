@@ -1,0 +1,487 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Jeu de Rôle - Aventure Solo</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+            background-color: #1a202c;
+            color: #e2e8f0;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            min-height: 100vh;
+            padding: 1rem;
+        }
+        .game-container {
+            background-color: #2d3748;
+            border-radius: 1rem;
+            box-shadow: 0 10px 15px rgba(0, 0, 0, 0.2);
+            padding: 2rem;
+            max-width: 100%;
+            width: 100%;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            box-sizing: border-box;
+        }
+        .title {
+            font-size: 2.25rem;
+            font-weight: 700;
+            text-align: center;
+            margin-bottom: 1.5rem;
+            color: #f7fafc;
+        }
+        .main-content {
+            display: flex;
+            flex-grow: 1;
+            gap: 1.5rem;
+            margin-bottom: 1.5rem;
+            padding-bottom: 2rem;
+            align-items: center;
+            justify-content: center;
+        }
+        @media (max-width: 768px) {
+            .main-content {
+                flex-direction: column;
+            }
+        }
+        .story-text {
+            background-color: #1a202c;
+            padding: 1.5rem;
+            border-radius: 0.75rem;
+            line-height: 1.6;
+            flex: 2;
+            overflow-y: hidden;
+            flex-shrink: 0;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            text-align: center;
+        }
+        .image-display {
+            background-color: #1a202c;
+            border-radius: 0.75rem;
+            flex: 1;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            padding: 1rem;
+            min-width: 200px;
+            height: fit-content;
+            flex-shrink: 0;
+        }
+        .choices-container {
+            display: flex;
+            flex-direction: column;
+            gap: 0.75rem;
+            margin-top: auto;
+        }
+        .choice-button {
+            background-color: #48bb78;
+            color: #fff;
+            font-weight: 700;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            cursor: pointer;
+            transition: background-color 0.3s, transform 0.1s;
+            text-align: left;
+            border: none;
+            width: 100%;
+        }
+        .choice-button:hover {
+            background-color: #38a169;
+        }
+        .choice-button:active {
+            transform: scale(0.98);
+        }
+        .input-container {
+            display: flex;
+            flex-direction: column;
+            gap: 1rem;
+            margin-bottom: 1rem;
+        }
+        .input-container input {
+            background-color: #1a202c;
+            border: 1px solid #4a5568;
+            padding: 0.75rem;
+            border-radius: 0.5rem;
+            color: #f7fafc;
+            width: 100%;
+        }
+        .input-container label {
+            color: #cbd5e0;
+        }
+        .loader {
+            border: 4px solid #f3f3f3;
+            border-top: 4px solid #3498db;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .warning-box {
+            background-color: #fbd38d;
+            color: #2d3748;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            margin-bottom: 1.5rem;
+            font-weight: bold;
+        }
+    </style>
+</head>
+<body>
+
+<div class="game-container">
+    <h1 class="title">Aventure Solitaire : Le Réveil du Gardien</h1>
+    <div id="warning-message" class="hidden warning-box"></div>
+    <div class="main-content">
+        <div id="game-display" class="story-text"></div>
+        <div id="image-display" class="image-display">
+            <p>L'image apparaîtra ici...</p>
+        </div>
+    </div>
+    <div id="choices-area" class="choices-container"></div>
+</div>
+
+<script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+    import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+    import { getFirestore, doc, getDoc, setDoc, collection } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+    // Configuration et initialisation de Firebase
+    let firebaseConfig = {};
+    let appId = "default-app-id";
+    let initialAuthToken = null;
+
+    if (typeof __firebase_config !== 'undefined') {
+        try { firebaseConfig = JSON.parse(__firebase_config); } catch (e) { console.error("Invalid Firebase config:", e); }
+    }
+    if (typeof __app_id !== 'undefined') { appId = __app_id; }
+    if (typeof __initial_auth_token !== 'undefined') { initialAuthToken = __initial_auth_token; }
+    
+    // Variables globales
+    const apiKey = "";
+    const apiUrl = `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash-preview-05-20:generateContent?key=${apiKey}`;
+    const imageApiUrl = `https://generativelanguage.googleapis.com/v1beta/models/imagen-3.0-generate-002:predict?key=${apiKey}`;
+
+    const gameDisplay = document.getElementById('game-display');
+    const imageDisplay = document.getElementById('image-display');
+    const choicesArea = document.getElementById('choices-area');
+    const warningMessage = document.getElementById('warning-message');
+
+    let gameState = {
+        character: {
+            name: '',
+            class: '',
+            stats: {}
+        },
+        log: [],
+        status: 'start'
+    };
+    
+    let db, auth, userId, gameDataRef;
+
+    // Fonction pour démarrer une nouvelle partie
+    function startNewGame() {
+        gameState = {
+            character: {
+                name: '',
+                class: '',
+                stats: {}
+            },
+            log: [],
+            status: 'start'
+        };
+        startCharacterCreation();
+    }
+
+    async function initFirebaseAndLoadGame() {
+        if (window.location.protocol === "file:") {
+            warningMessage.textContent = "ATTENTION: Vous exécutez ce fichier localement. Les fonctionnalités d'IA et de sauvegarde ne fonctionneront pas en raison des restrictions de sécurité. Veuillez l'héberger sur un serveur web.";
+            warningMessage.classList.remove('hidden');
+            startNewGame();
+            return;
+        }
+
+        try {
+            const app = initializeApp(firebaseConfig);
+            auth = getAuth(app);
+            db = getFirestore(app);
+
+            if (initialAuthToken) {
+                await signInWithCustomToken(auth, initialAuthToken);
+            } else {
+                await signInAnonymously(auth);
+            }
+            userId = auth.currentUser.uid;
+            gameDataRef = doc(collection(db, 'artifacts', appId, 'public/data/game-state'), userId);
+            await loadGameState();
+        } catch (error) {
+            console.error("Firebase authentication ou chargement du jeu échoué:", error);
+            startNewGame();
+        }
+    }
+
+    async function saveGameState() {
+        if (!gameDataRef || window.location.protocol === "file:") return;
+        try {
+            await setDoc(gameDataRef, { gameState: gameState });
+            console.log("État du jeu sauvegardé avec succès.");
+        } catch (e) {
+            console.error("Erreur lors de la sauvegarde de l'état du jeu:", e);
+        }
+    }
+
+    async function loadGameState() {
+        if (!gameDataRef || window.location.protocol === "file:") {
+            startNewGame();
+            return;
+        }
+        try {
+            const docSnap = await getDoc(gameDataRef);
+            if (docSnap.exists()) {
+                gameState = docSnap.data().gameState;
+                console.log("État du jeu chargé avec succès.");
+                updateDisplayFromState();
+            } else {
+                console.log("Aucune sauvegarde trouvée, démarrer un nouveau jeu.");
+                startNewGame();
+            }
+        } catch (e) {
+            console.error("Erreur lors du chargement de l'état du jeu:", e);
+            startNewGame();
+        }
+    }
+
+    function updateDisplayFromState() {
+        gameDisplay.innerHTML = gameState.log[gameState.log.length - 1] || "";
+        imageDisplay.innerHTML = '<p>L\'image apparaîtra ici...</p>';
+        const lastScene = gameState.log[gameState.log.length - 1] || "";
+        const choices = getChoicesFromScene(lastScene);
+        updateChoices(choices);
+    }
+
+    function getChoicesFromScene(sceneText) {
+        // Cette fonction n'est plus nécessaire car les choix proviennent directement du JSON
+        return [];
+    }
+
+    async function updateChoices(choices, disable = false) {
+        choicesArea.innerHTML = '';
+        choices.forEach(choice => {
+            const button = document.createElement('button');
+            button.className = 'choice-button';
+            button.textContent = choice.text;
+            button.disabled = disable;
+            button.onclick = () => handleChoice(choice.action, choice.text);
+            choicesArea.appendChild(button);
+        });
+    }
+
+    async function handleChoice(action, choiceText) {
+        if (window.location.protocol === "file:") {
+            // Pas d'action pour les API en mode local
+            return;
+        }
+        
+        const buttons = choicesArea.querySelectorAll('button');
+        buttons.forEach(btn => btn.disabled = true);
+        const spinner = document.createElement('div');
+        spinner.className = 'loader';
+        choicesArea.appendChild(spinner);
+        
+        let userPrompt = '';
+        if (action === 'start-game' || action === 'restart') {
+            startNewGame();
+            spinner.remove();
+            return;
+        } else if (action.startsWith('select-class')) {
+            const className = action.split(':')[1];
+            selectClass(className);
+            spinner.remove();
+            return;
+        } else if (action.startsWith('custom-action')) {
+            userPrompt = `Mon personnage, ${gameState.character.name} le ${gameState.character.class}, vient de faire l'action suivante : "${choiceText}". Continue l'histoire.`;
+        } else {
+            console.error('Action inconnue:', action);
+            spinner.remove();
+            return;
+        }
+        await fetchNextScene(userPrompt);
+        buttons.forEach(btn => btn.disabled = false);
+        spinner.remove();
+    }
+
+    async function startCharacterCreation() {
+        gameState.status = 'creating-character';
+        const text = `
+Bienvenue, voyageur, au seuil de l'aventure ! Avant de t'aventurer, nous devons forger ton destin.
+
+Quel est ton nom ?
+        `;
+        updateDisplay(text, []);
+        imageDisplay.innerHTML = '<p>L\'image apparaîtra ici...</p>';
+        choicesArea.innerHTML = `
+            <div class="input-container">
+                <label for="name-input" class="text-sm">Nom du personnage :</label>
+                <input type="text" id="name-input" placeholder="Entre ton nom ici..." class="w-full">
+            </div>
+            <button class="choice-button" id="submit-name-button">Continuer</button>
+        `;
+        const submitBtn = document.getElementById('submit-name-button');
+        if (submitBtn) {
+            submitBtn.onclick = submitName;
+        }
+    }
+
+    function submitName() {
+        const nameInput = document.getElementById('name-input');
+        const name = nameInput.value.trim();
+        if (name) {
+            gameState.character.name = name;
+            selectClassPrompt();
+        } else {
+            const customAlert = document.createElement('div');
+            customAlert.className = 'warning-box';
+            customAlert.textContent = 'Veuillez entrer un nom !';
+            choicesArea.appendChild(customAlert);
+            setTimeout(() => customAlert.remove(), 3000);
+        }
+    }
+
+    function selectClassPrompt() {
+        const text = `
+Bonjour, ${gameState.character.name}. Pour ton aventure, quel chemin souhaites-tu suivre ?
+
+- **Guerrier** : Fort et résistant, tu es un maître du combat au corps à corps.
+- **Mage** : Fragile mais puissant, tu manipules les arcanes et les sorts élémentaires.
+- **Voleur** : Agile et discret, tu excelles dans l'art du subterfuge et de la rapidité.
+        `;
+        const choices = [
+            { text: 'Je suis un Guerrier', action: 'select-class:Guerrier' },
+            { text: 'Je suis un Mage', action: 'select-class:Mage' },
+            { text: 'Je suis un Voleur', action: 'select-class:Voleur' }
+        ];
+        updateDisplay(text, choices);
+    }
+
+    async function selectClass(className) {
+        gameState.character.class = className;
+        if (className === 'Guerrier') {
+            gameState.character.stats = { force: 10, intelligence: 5, agilite: 7 };
+        } else if (className === 'Mage') {
+            gameState.character.stats = { force: 5, intelligence: 10, agilite: 6 };
+        } else if (className === 'Voleur') {
+            gameState.character.stats = { force: 6, intelligence: 7, agilite: 10 };
+        }
+        gameState.status = 'in-game';
+        
+        const initialPrompt = `Bonjour Maître du Jeu. Je suis un(e) ${gameState.character.class} nommé(e) ${gameState.character.name}. Mon aventure commence. Décris ma situation de départ.`;
+        await fetchNextScene(initialPrompt);
+    }
+
+    async function fetchNextScene(userPrompt) {
+        if (window.location.protocol === "file:") {
+            gameDisplay.innerHTML = "Les appels API ne fonctionnent pas en mode local. Veuillez héberger ce fichier sur un serveur web.";
+            imageDisplay.innerHTML = "";
+            return;
+        }
+
+        const systemPrompt = `Tu es un maître du jeu pour un jeu de rôle solo. Génère une scène narrative immersive. La réponse doit être en français et suivre strictement la structure JSON fournie. Le champ 'storyText' doit contenir la description de la scène. Le champ 'imageDescription' doit être une description d'image très détaillée de la scène en anglais. Le champ 'choices' doit être un tableau d'au moins 2 choix d'action pour le joueur. Chaque choix doit avoir un 'text' et une 'action' unique comme 'choix1', 'choix2', etc.`;
+        
+        const payload = {
+            contents: [{ parts: [{ text: userPrompt }] }],
+            systemInstruction: { parts: [{ text: systemPrompt }] },
+            generationConfig: {
+                responseMimeType: "application/json",
+                responseSchema: {
+                    type: "OBJECT",
+                    properties: {
+                        "storyText": { "type": "STRING" },
+                        "imageDescription": { "type": "STRING" },
+                        "choices": {
+                            "type": "ARRAY",
+                            "items": {
+                                "type": "OBJECT",
+                                "properties": {
+                                    "text": { "type": "STRING" },
+                                    "action": { "type": "STRING" }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+        
+        let textData = null;
+        let imageData = null;
+
+        gameDisplay.innerHTML = '<div class="loader mx-auto"></div>';
+        imageDisplay.innerHTML = '<div class="loader mx-auto"></div>';
+        
+        try {
+            const textResponse = await fetch(apiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(payload)
+            });
+            const textResult = await textResponse.json();
+            const jsonText = textResult?.candidates?.[0]?.content?.parts?.[0]?.text;
+            textData = JSON.parse(jsonText);
+            const newStory = textData.storyText;
+            gameDisplay.innerHTML = newStory.replace(/\n/g, '<br/>');
+            updateChoices(textData.choices);
+
+            const imagePayload = { instances: { prompt: textData.imageDescription }, parameters: { "sampleCount": 1 } };
+            const imageResponse = await fetch(imageApiUrl, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify(imagePayload)
+            });
+            const imageResult = await imageResponse.json();
+            const base64Data = imageResult?.predictions?.[0]?.bytesBase64Encoded;
+            if (base64Data) {
+                const imageUrl = `data:image/png;base64,${base64Data}`;
+                imageDisplay.innerHTML = `<img src="${imageUrl}" class="rounded-lg max-w-full h-auto shadow-md" alt="Image de la scène actuelle">`;
+            } else {
+                imageDisplay.innerHTML = '<p class="text-red-400">Impossible de générer l\'image pour le moment.</p>';
+            }
+
+        } catch (error) {
+            console.error("Erreur lors de la récupération de la scène:", error);
+            const errorText = "Le maître du jeu a trébuché ! Une erreur s'est produite lors de la génération de la prochaine scène. Veuillez réessayer.";
+            gameDisplay.innerHTML = errorText;
+            imageDisplay.innerHTML = '<p class="text-red-400">Erreur de l\'image</p>';
+            updateChoices([{ text: 'Réessayer', action: 'custom-action:retry' }]);
+        }
+        
+        // Sauvegarde de l'état du jeu après la mise à jour
+        if (textData) {
+            gameState.log.push(textData.storyText);
+            await saveGameState();
+        }
+    }
+
+    function updateDisplay(text, choices) {
+        gameDisplay.innerHTML = text.replace(/\n/g, '<br/>');
+        updateChoices(choices);
+    }
+
+    // Démarrage de l'application
+    document.addEventListener('DOMContentLoaded', () => {
+        initFirebaseAndLoadGame();
+    });
+</script>
+
+</body>
+</html>
